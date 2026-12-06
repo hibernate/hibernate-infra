@@ -160,11 +160,20 @@ module "runs_on_fleet" {
       # See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Getting_started/ for details
       preinstall = "aws s3 cp s3://${aws_s3_bucket.shared_artifacts.id}/ /tmp/shared/ --recursive --exclude '*' --include '*.deb' && dpkg -i /tmp/shared/*.deb && sudo /usr/bin/osqueryd --osquery_tags \"UT/REDHAT,CCODE/REDHAT,UPDATES/PROD,AV/YES,${data.aws_secretsmanager_secret_version.uptycs_tags.secret_string}\" && sudo systemctl start osqueryd"
     }
+    nvme-x64 = {
+      cpu    = 4
+      family = ["m8id", "m6id"]
+      image  = "ubuntu24-full-x64"
+    }
   }
 
   fleets = {
     linux-standard = {
       runner       = "standard-x64"
+      runner_group = github_actions_runner_group.runs_on.name
+    }
+    linux-nvme = {
+      runner       = "nvme-x64"
       runner_group = github_actions_runner_group.runs_on.name
     }
   }
