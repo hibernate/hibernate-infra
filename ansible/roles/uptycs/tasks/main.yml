@@ -55,7 +55,6 @@
       command: >-
         /usr/bin/osqueryd --osquery_tags
         "UT/REDHAT,CCODE/REDHAT,UPDATES/{{ uptycs_updates_tag }},AV/YES,{{ owner_tags }}"
-      when: owner_tags | length > 0
 
     - name: Check the osquery tags
       command: echo "select * from osquery_tags;" | /usr/bin/osqueryi

@@ -24,7 +24,7 @@ variable "github_app_private_key_secret_name" {
   default = "runs-on/github-app-private-key"
 }
 
-variable "uptycs_tags_secret_name" {
+# See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Tagging/
+variable "uptycs_tags" {
   type      = string
-  default = "runs-on/uptycs-tags"
 }

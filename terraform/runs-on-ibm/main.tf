@@ -78,11 +78,6 @@ data "aws_secretsmanager_secret_version" "license_key" {
   secret_id = var.license_key_secret_name
 }
 
-# See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Tagging/
-data "aws_secretsmanager_secret_version" "uptycs_tags" {
-  secret_id = var.uptycs_tags_secret_name
-}
-
 # --- Shared Artifacts ---
 
 resource "aws_s3_bucket" "shared_artifacts" {
@@ -158,7 +153,7 @@ module "runs_on_fleet" {
       image      = "ubuntu24-full-x64"
       volume     = "80gb"
       # See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Getting_started/ for details
-      preinstall = "aws s3 cp s3://${aws_s3_bucket.shared_artifacts.id}/ /tmp/shared/ --recursive --exclude '*' --include '*.deb' && dpkg -i /tmp/shared/*.deb && sudo /usr/bin/osqueryd --osquery_tags \"UT/REDHAT,CCODE/REDHAT,UPDATES/PROD,AV/YES,${data.aws_secretsmanager_secret_version.uptycs_tags.secret_string}\" && sudo systemctl start osqueryd"
+      preinstall = "aws s3 cp s3://${aws_s3_bucket.shared_artifacts.id}/ /tmp/shared/ --recursive --exclude '*' --include '*.deb' && dpkg -i /tmp/shared/*.deb && sudo /usr/bin/osqueryd --osquery_tags \"UT/REDHAT,CCODE/REDHAT,UPDATES/PROD,AV/YES,${var.uptycs_tags}\" && sudo systemctl start osqueryd"
     }
   }
 

@@ -2,7 +2,7 @@
 
 # Owner tags assigned to the Uptycs installation, e.g. "OWNER/IBM_TALENT_ID1,OWNER/IBM_TALENT_ID2".
 # When empty, the tags of the existing installation are left untouched.
-owner_tags: ""
+owner_tags: "OWNER/106122706,OWNER/10030844"
 
 # Value of the UPDATES/* Uptycs tag.
 # See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Tagging/
