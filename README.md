@@ -6,8 +6,54 @@ This repository contains the infrastructure configuration for Hibernate:
 Continuous Integration and website.
 
 - `ansible/` — Ansible playbooks for Jenkins CI and website nodes
+- `terraform/github/` — GitHub organization settings
 - `terraform/runs-on-commonhaus/` — RunsOn Fleet on the CommonHaus AWS account
 - `terraform/runs-on-ibm/` — RunsOn Fleet on the IBM AWS account
+
+## GitHub organization settings
+
+### Terraform setup
+
+Use Terraform 1.10 or later, the CommonHaus AWS profile for state access, and a
+`GITHUB_TOKEN` with the Hibernate organization's **Custom properties** permission
+(read for planning, read and write for applying).
+
+```shell
+cd terraform/github
+export AWS_PROFILE=commonhaus-hibernate
+aws sso login --profile "$AWS_PROFILE"
+terraform init
+```
+
+### Actions runner assignments
+
+Edit the workload-to-runner map in [runner-assignments.tf](terraform/github/runner-assignments.tf)
+to change the default for every repository that inherits that property. Repositories
+with an explicit value keep their assignment. Check which jobs consume the property
+before changing it. See [CI_RUNNERS.md](https://github.com/hibernate/.github/blob/main/CI_RUNNERS.md)
+for runner selection and workflow examples.
+
+**One-time adoption.** Before the first apply, create a temporary `adopt.tf` in
+this directory with the following block to import the existing runner properties
+by name. Do this against the initial assignments, before adding new properties.
+
+```hcl
+import {
+  for_each = local.runner_assignments
+  to       = github_organization_custom_properties.runner[each.key]
+  id       = each.key
+}
+```
+
+Run `terraform plan -out=runner.tfplan`. For the initial adoption, expect 27
+imports and zero additions, changes, or deletions. If the plan shows differences,
+check the live organization schema and reconcile the configuration before applying.
+Apply the reviewed plan with `terraform apply runner.tfplan`, then remove
+`adopt.tf` and the saved plan.
+
+For subsequent edits run `terraform plan -out=runner.tfplan`, review the
+affected properties, then run `terraform apply runner.tfplan` and remove the
+saved plan. Removing a map entry proposes deleting the organization property.
 
 ## RunsOn Fleet (GitHub Actions runners)
 
