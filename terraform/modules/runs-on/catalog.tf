@@ -1,22 +1,3 @@
-variable "runner_group" {
-  type = string
-}
-
-variable "families" {
-  description = "Exact EC2 family names by fleet in this stack's region."
-  type = object({
-    slim     = list(string)
-    small    = list(string)
-    standard = list(string)
-    large    = list(string)
-  })
-
-  validation {
-    condition     = alltrue([for families in var.families : length(families) > 0])
-    error_message = "Specify at least one instance family for each fleet."
-  }
-}
-
 locals {
   profiles = {
     slim = {
@@ -38,25 +19,21 @@ locals {
       ram = [16, 32]
     }
   }
-}
 
-output "runners" {
-  value = {
+  runners = {
     for name, profile in local.profiles : "${name}-x64" => merge({
       # Bare names match prefixes, including Flex variants.
       family = [for family in var.families[name] : "${family}.*"]
       spot   = "capacity-optimized"
       image  = "ubuntu24-full-x64"
       volume = "80gb"
-    }, profile)
+    }, profile, var.preinstall == null ? {} : { preinstall = var.preinstall })
   }
-}
 
-output "fleets" {
-  value = {
+  fleets = {
     for name in keys(local.profiles) : "linux-${name}" => {
       runner       = "${name}-x64"
-      runner_group = var.runner_group
+      runner_group = github_actions_runner_group.runs_on.name
     }
   }
 }
