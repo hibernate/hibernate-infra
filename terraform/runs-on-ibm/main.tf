@@ -2,9 +2,9 @@ terraform {
   required_version = ">= 1.5"
 
   backend "s3" {
-    bucket         = "hibernate-terraform-state-ibm"
-    key            = "runs-on/terraform.tfstate"
-    region         = "us-east-1"
+    bucket       = "hibernate-terraform-state-ibm"
+    key          = "runs-on/terraform.tfstate"
+    region       = "us-east-1"
     use_lockfile = true
   }
 
@@ -126,6 +126,19 @@ resource "github_actions_runner_group" "runs_on" {
   allows_public_repositories = true
 }
 
+module "catalog" {
+  source       = "../modules/runs-on-catalog"
+  runner_group = github_actions_runner_group.runs_on.name
+
+  # Tune each fleet for this region. See "Choosing instance families" in the README.
+  families = {
+    slim     = ["m5a", "m5ad", "m6a", "m8i", "m8id", "c5a", "c6a", "c7a"]
+    small    = ["m5a", "m5ad", "m6a", "m8i", "m8id", "r8a", "c5a", "c6a", "c7a"]
+    standard = ["m5a", "m5ad", "m6a", "m8i", "m8id", "r8a", "c5a", "c6a", "c7a"]
+    large    = ["m7a", "m7i", "m8a", "m8i", "c7a", "c7i", "c8a", "c8i"]
+  }
+}
+
 module "runs_on_fleet" {
   source  = "runs-on/runs-on/aws//modules/fleet"
   version = "v3.7.1"
@@ -143,24 +156,14 @@ module "runs_on_fleet" {
 
   runner_custom_policy_arns = [aws_iam_policy.runner_s3_read.arn]
 
+  # Install Uptycs on every IBM runner, including the minimal image.
   runners = {
-    standard-x64 = {
-      # See "Choosing instance families" in the top-level README
-      cpu        = [4, 8]
-      ram        = 16
-      family     = ["m5a", "m6a", "m8i", "r8a", "c5a", "c6a", "c7a"]
-      spot       = "capacity-optimized"
-      image      = "ubuntu24-full-x64"
-      volume     = "80gb"
-      # See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Getting_started/ for details
-      preinstall = "aws s3 cp s3://${aws_s3_bucket.shared_artifacts.id}/ /tmp/shared/ --recursive --exclude '*' --include '*.deb' && dpkg -i /tmp/shared/*.deb && sudo /usr/bin/osqueryd --osquery_tags \"UT/REDHAT,CCODE/REDHAT,UPDATES/PROD,AV/YES,${var.uptycs_tags}\" && sudo systemctl start osqueryd"
-    }
+    for name, runner in module.catalog.runners : name => merge(runner, {
+      preinstall = templatefile("${path.module}/preinstall.sh.tftpl", {
+        bucket      = aws_s3_bucket.shared_artifacts.id
+        uptycs_tags = var.uptycs_tags
+      })
+    })
   }
-
-  fleets = {
-    linux-standard = {
-      runner       = "standard-x64"
-      runner_group = github_actions_runner_group.runs_on.name
-    }
-  }
+  fleets = module.catalog.fleets
 }
