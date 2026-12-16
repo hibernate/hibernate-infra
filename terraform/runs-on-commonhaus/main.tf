@@ -2,9 +2,9 @@ terraform {
   required_version = ">= 1.5"
 
   backend "s3" {
-    bucket         = "hibernate-terraform-state-commonhaus"
-    key            = "runs-on/terraform.tfstate"
-    region         = "us-east-2"
+    bucket       = "hibernate-terraform-state-commonhaus"
+    key          = "runs-on/terraform.tfstate"
+    region       = "us-east-2"
     use_lockfile = true
   }
 
@@ -86,6 +86,19 @@ resource "github_actions_runner_group" "runs_on" {
   allows_public_repositories = true
 }
 
+module "catalog" {
+  source       = "../modules/runs-on-catalog"
+  runner_group = github_actions_runner_group.runs_on.name
+
+  # Tune each fleet for this region. See "Choosing instance families" in the README.
+  families = {
+    slim     = ["m5a", "m5ad", "m6a", "m7a", "m8i", "m8id", "c5a", "c6a"]
+    small    = ["m5a", "m5ad", "m6a", "m7a", "m8i", "m8id", "r8a", "c5a", "c6a"]
+    standard = ["m5a", "m5ad", "m6a", "m7a", "m8i", "m8id", "r8a", "c5a", "c6a"]
+    large    = ["m7a", "m7i", "m8a", "m8i", "c7a", "c7i", "c8a", "c8i"]
+  }
+}
+
 module "runs_on_fleet" {
   source  = "runs-on/runs-on/aws//modules/fleet"
   version = "v3.7.1"
@@ -101,22 +114,6 @@ module "runs_on_fleet" {
   vpc_id            = module.vpc.vpc_id
   public_subnet_ids = module.vpc.public_subnets
 
-  runners = {
-    standard-x64 = {
-      # See "Choosing instance families" in the top-level README
-      cpu    = [4, 8]
-      ram    = 16
-      family = ["m7a", "m6a", "m8i", "m5a", "r8a", "c5a", "c6a"]
-      spot   = "capacity-optimized"
-      image  = "ubuntu24-full-x64"
-      volume = "80gb"
-    }
-  }
-
-  fleets = {
-    linux-standard = {
-      runner       = "standard-x64"
-      runner_group = github_actions_runner_group.runs_on.name
-    }
-  }
+  runners = module.catalog.runners
+  fleets  = module.catalog.fleets
 }

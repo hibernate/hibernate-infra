@@ -26,5 +26,5 @@ variable "github_app_private_key_secret_name" {
 
 # See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Tagging/
 variable "uptycs_tags" {
-  type      = string
+  type = string
 }

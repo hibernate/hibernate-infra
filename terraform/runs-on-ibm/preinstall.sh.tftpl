@@ -1,0 +1,17 @@
+set -eu
+workdir=$(mktemp -d)
+trap 'rm -rf "$workdir"' EXIT
+
+# ubuntu24-minimal-x64 omits the AWS CLI. Use a temporary copy for S3 only.
+if ! command -v aws >/dev/null 2>&1; then
+  curl -fsSL --retry 3 https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.32.16.zip -o "$workdir/aws.zip"
+  echo "e4fbd2ca2a1d72edf23703d9ef8eedefc9e6a3ed2f0b7ed4fb27164babf5d4ad  $workdir/aws.zip" | sha256sum -c -
+  unzip -q "$workdir/aws.zip" -d "$workdir"
+  export PATH="$workdir/aws/dist:$PATH"
+fi
+
+# See https://pages.github.ibm.com/CISO-Platform-Network-Defense/Uptycs-Documentation/Onboarding/Getting_started/
+aws s3 cp s3://${bucket}/ "$workdir/shared/" --recursive --exclude '*' --include '*.deb'
+dpkg -i "$workdir"/shared/*.deb
+sudo /usr/bin/osqueryd --osquery_tags "UT/REDHAT,CCODE/REDHAT,UPDATES/PROD,AV/YES,${uptycs_tags}"
+sudo systemctl start osqueryd

@@ -12,8 +12,9 @@ Continuous Integration and website.
 ## RunsOn Fleet (GitHub Actions runners)
 
 [RunsOn Fleet](https://runs-on.com/) provides self-hosted GitHub Actions runners on AWS.
-Two independent fleets are configured, one per AWS account. Each is deployed separately
-with its own AWS credentials, but they share the same GitHub App.
+IBM and CommonHaus each deploy one independent stack with its own AWS credentials
+and runner group. Both use the same GitHub App and [fleet definitions](terraform/modules/runs-on-catalog/main.tf).
+Each stack launches runners on demand with no warm pool.
 
 ### Prerequisites
 
@@ -69,7 +70,7 @@ Locking uses S3-native lock files (`use_lockfile = true`), so no DynamoDB table 
 
 ### AWS credentials
 
-Each fleet targets a different AWS account. Set up a named profile for each.
+Each stack targets a different AWS account. Set up a named profile for each.
 
 **CommonHaus** — uses IAM Identity Center (SSO).
 See [AWS Console - CommonHaus funded](https://github.com/commonhaus/project-hibernate/blob/main/wiki/resources.md#aws-console---commonhaus-funded)
@@ -110,11 +111,15 @@ aws sts get-caller-identity
 
 ### Usage
 
-Each fleet is deployed independently. Set the AWS credentials for the target account,
-then run:
+Deploy each stack independently. Before planning IBM changes, make sure
+`terraform/runs-on-ibm/shared/` contains the Uptycs `.deb` packages. Terraform
+syncs those local files to S3, so missing files can cause package deletions.
+Check the plan for unexpected removals.
+
+Set the AWS credentials for the target account, then run:
 
 ```shell
-# CommonHaus fleet (us-east-2)
+# CommonHaus stack (us-east-2)
 cd terraform/runs-on-commonhaus
 export AWS_PROFILE=commonhaus-hibernate
 export GITHUB_TOKEN="ghp_..."
@@ -124,7 +129,7 @@ terraform apply
 ```
 
 ```shell
-# IBM fleet (us-east-1)
+# IBM stack (us-east-1)
 cd terraform/runs-on-ibm
 export AWS_PROFILE=ibm-hibernate
 export GITHUB_TOKEN="ghp_..."
@@ -152,7 +157,7 @@ After `terraform apply` succeeds, verify the deployment:
    aws logs describe-log-groups --log-group-name-prefix runs-on
    ```
 
-4. **Run a test workflow** to confirm runners register and pick up jobs
+4. **Run a test workflow on each fleet** to confirm runners register and pick up jobs
    (see "Workflow usage" below). If the job stays queued, check that the
    workflow's `runs-on` label matches the fleet name exactly, and that the
    repository is visible to the runner group.
@@ -188,7 +193,26 @@ EC2 capacity or boot/registration — not worker concurrency.
 
 ### Workflow usage
 
-Once deployed, use the fleets in GitHub Actions workflows:
+Choose a fleet and set `env` to `commonhaus` or `ibm`. All runners are x64 with
+80 GB root volumes. Only `linux-small` uses `price-capacity-optimized` Spot allocation.
+The other fleets use `capacity-optimized`. All allow on-demand fallback.
+
+| Fleet | vCPUs | RAM | Ubuntu 24.04 image | Workload |
+| --- | --- | --- | --- | --- |
+| `linux-slim` | 2 | 4–8 GB | Minimal | Short automation jobs that need little tooling |
+| `linux-small` | 2–4 | 8–16 GB | Full | Cost-sensitive Maven or Gradle builds with light testing |
+| `linux-standard` | 4–8 | 16–32 GB | Full | General CI with at least the [public ubuntu-latest hardware specs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) |
+| `linux-large` | 8 | 16–32 GB | Full | CPU-intensive or timeout-sensitive tests on seventh-generation or newer instances |
+
+The [minimal image](https://runs-on.com/docs/runners/platforms/linux/) includes Git,
+Docker and Python, but lacks Java and the AWS CLI. Set `timeout-minutes: 15` in
+short jobs to match GitHub's slim time limit. IBM's preinstall script downloads a
+temporary AWS CLI when needed to install Uptycs, adding some startup time.
+
+Instance performance varies even within `linux-large`. Use dedicated infrastructure
+for benchmarks. To move Spanner PostgreSQL tests after deployment, set the
+[`RUNNER_DB_SPANNERPGSQL` property](https://github.com/hibernate/.github/blob/main/CI_RUNNERS.md)
+to `runs-on/fleet=linux-large/env=commonhaus`. The existing standard label stays valid.
 
 ```yaml
 jobs:
@@ -203,19 +227,19 @@ jobs:
 
 ### Choosing instance families
 
-The `family` list in each runner definition controls which EC2 instance types
-RunsOn may launch as spot instances. When updating this list:
+Set each fleet's `families` in the regional catalog call for
+[IBM](terraform/runs-on-ibm/main.tf) or [CommonHaus](terraform/runs-on-commonhaus/main.tf).
+The [shared catalog](terraform/modules/runs-on-catalog/main.tf) defines hardware ranges,
+images and allocation strategies. Validate both stacks after changing shared settings.
 
-1. **Minimum resources** — every type must meet or exceed GitHub standard runners
-   (4 vCPU, 16 GB RAM). The `m` (general-purpose) and `r` (memory-optimized)
-   families meet this at `xlarge` (4 vCPU). The `c` (compute-optimized) family
-   only has 8 GB RAM at `xlarge`, but qualifies at `2xlarge` (8 vCPU, 16 GB).
-   To include `c` families, use CPU and RAM ranges in the runner spec (e.g.
-   `cpu = [4, 8]`, `ram = 16`) so RunsOn can select both `m*.xlarge`
-   and `c*.2xlarge`. Check interruption rates for both sizes when adding
-   families — `2xlarge` rates often differ from `xlarge`.
-   Avoid "flex" variants (`m7i-flex`, `c7i-flex`) for I/O-heavy workloads:
-   their EBS baseline bandwidth is roughly half that of standard instances.
+1. **Eligible sizes** — a single CPU or RAM value is exact. A pair gives an inclusive
+   range. For example, standard accepts `m*.xlarge` (4 vCPU, 16 GB), `r*.xlarge`
+   (4 vCPU, 32 GB) and `c*.2xlarge` (8 vCPU, 16 GB). Small and standard overlap
+   at 4 vCPU and 16 GB. Enter exact family names such as `m8i` and
+   `m8id`. The catalog appends `.*` to avoid [RunsOn prefix matching](https://runs-on.com/docs/runners/labels/)
+   that would also include Flex variants. Keep older pools such as `m5a`
+   available to standard while excluding them from large due to observed
+   Spanner PostgreSQL timeouts.
 
 2. **Spot interruption rate** — check the
    [AWS Spot Instance Advisor](https://aws.amazon.com/ec2/spot/instance-advisor/)
@@ -225,18 +249,10 @@ RunsOn may launch as spot instances. When updating this list:
    4 = >20%). Prefer families at ≤10% in the fleet's region. Drop families
    that climb above 15–20%.
 
-3. **Per-region lists** — interruption rates differ by region, so the family
-   lists for `runs-on-ibm` (us-east-1) and `runs-on-commonhaus` (us-east-2)
-   may diverge. Optimize each for its own region rather than forcing a single
-   shared list.
-
-4. **Pool diversity** — more families means more capacity pools for the spot
-   fleet, which reduces the chance of all pools being interrupted at once.
-   Four to six families is a reasonable target.
-
-The Spot Advisor only provides a rolling 30-day average — no long-term
-historical data is available. Rates shift over time, so re-check quarterly
-or after a spike in spot interruptions.
+3. **Availability** — check the dataset timestamp and each eligible size in both
+   regions (IBM in us-east-1, CommonHaus in us-east-2). Interruption rates are
+   historical. Check queue times, unfulfilled launches and on-demand fallback
+   in the affected region before narrowing a fleet’s list.
 
 ## Ansible
 
