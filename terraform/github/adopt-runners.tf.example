@@ -1,0 +1,5 @@
+import {
+  for_each = local.runner_assignments
+  to       = github_organization_custom_properties.runner[each.key]
+  id       = each.key
+}

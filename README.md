@@ -12,7 +12,40 @@ Continuous Integration and website.
 
 ## GitHub organization settings
 
-### Terraform setup
+### Plan and apply through GitHub Actions
+
+Pull requests run Terraform formatting and validation. To make a live change,
+dispatch **GitHub organization Terraform** from `main`. On the first run, select
+**Import existing settings during initial adoption**. Read the plan at the private
+S3 location in the job summary before approving the apply deployment. For initial
+adoption, check that the plan imports the existing settings and proposes zero
+remote changes. The apply job verifies and uses the saved binary plan.
+
+Configure the following before dispatching the workflow:
+
+- Create the `github-terraform-plan` and `github-terraform-apply` environments
+  in this repository. Restrict both to `main`. Require maintainer review on apply
+  and enable prevention of self-review.
+- Install two dedicated GitHub Apps on this repository. Grant organization
+  **Custom properties**, **Actions policies**, and **Variables** permissions:
+  read for the plan App and read/write for the apply App. Store each App's PEM
+  private key as a separate plaintext secret in AWS Secrets Manager in
+  `us-east-2`. Each trusted job retrieves its own key to mint a short-lived
+  installation token. Protect changes to the workflow and local composite action
+  through branch review.
+- Create a separate AWS IAM role for each environment. Restrict its GitHub OIDC
+  trust to this repository and the matching environment, with audience
+  `sts.amazonaws.com`. Grant each role read access to its own App key. Both
+  roles need S3 state read and lock acquisition/release for
+  `github/terraform.tfstate` in the CommonHaus state bucket. Grant state write
+  to apply, plan upload under `github/plans/` to plan, and plan download to
+  apply and reviewers. Configure short S3 retention for the plans, including
+  noncurrent versions. Plans can contain organization variable values.
+- Set the environment variables `TF_AWS_ROLE`, `TF_APP_CLIENT_ID`, and
+  `TF_APP_KEY_SECRET` under **Settings → Environments → Environment variables**
+  to the corresponding role ARN, App client ID, and Secrets Manager secret name.
+
+### Local Terraform setup
 
 Use Terraform 1.10 or later, the CommonHaus AWS profile for state access, and a
 `GITHUB_TOKEN` with the Hibernate organization's **Custom properties** permission
@@ -33,23 +66,14 @@ with an explicit value keep their assignment. Check which jobs consume the prope
 before changing it. See [CI_RUNNERS.md](https://github.com/hibernate/.github/blob/main/CI_RUNNERS.md)
 for runner selection and workflow examples.
 
-**One-time adoption.** Before the first apply, create a temporary `adopt.tf` in
-this directory with the following block to import the existing runner properties
-by name. Do this against the initial assignments, before adding new properties.
-
-```hcl
-import {
-  for_each = local.runner_assignments
-  to       = github_organization_custom_properties.runner[each.key]
-  id       = each.key
-}
-```
+For local adoption, copy `adopt-runners.tf.example` to `adopt-runners.tf`
+before the first plan, alongside the Actions import file described below.
 
 Run `terraform plan -out=runner.tfplan`. For the initial adoption, expect 27
-imports and zero additions, changes, or deletions. If the plan shows differences,
+runner imports plus the Actions policy and variable imports and zero additions, changes, or deletions. If the plan shows differences,
 check the live organization schema and reconcile the configuration before applying.
 Apply the reviewed plan with `terraform apply runner.tfplan`, then remove
-`adopt.tf` and the saved plan.
+both temporary import files and the saved plan.
 
 For subsequent edits run `terraform plan -out=runner.tfplan`, review the
 affected properties, then run `terraform apply runner.tfplan` and remove the

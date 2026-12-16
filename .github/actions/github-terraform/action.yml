@@ -1,0 +1,40 @@
+name: Initialize GitHub organization Terraform
+description: Authenticate to AWS and GitHub using the job environment's dedicated role and GitHub App
+inputs:
+  aws-role:
+    required: true
+    description: Environment-specific OIDC role ARN
+  app-client-id:
+    required: true
+    description: Environment-specific GitHub App client ID
+  app-key-secret:
+    required: true
+    description: AWS Secrets Manager secret name containing the App's PEM private key
+outputs:
+  token:
+    description: Short-lived GitHub App installation token
+    value: ${{ steps.app.outputs.token }}
+runs:
+  using: composite
+  steps:
+    - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: 1.12.2
+        terraform_wrapper: false
+    - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      with:
+        role-to-assume: ${{ inputs.aws-role }}
+        aws-region: us-east-2
+    - uses: aws-actions/aws-secretsmanager-get-secrets@bead814eeb03652a37ff9666716466c9148f14c5 # v4.0.1
+      with:
+        secret-ids: |
+          TF_APP_PRIVATE_KEY, ${{ inputs.app-key-secret }}
+    - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      id: app
+      with:
+        client-id: ${{ inputs.app-client-id }}
+        private-key: ${{ env.TF_APP_PRIVATE_KEY }}
+    - shell: bash
+      run: |
+        echo 'TF_APP_PRIVATE_KEY=' >> "$GITHUB_ENV"
+        terraform -chdir=terraform/github init -input=false -lockfile=readonly

@@ -1,0 +1,103 @@
+name: GitHub organization Terraform
+on:
+  pull_request:
+    paths:
+      - terraform/github/**
+      - .github/actions/github-terraform/**
+      - .github/workflows/github-terraform.yml
+  workflow_dispatch:
+    inputs:
+      adopt:
+        description: Import existing settings during initial adoption
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: terraform/github
+env:
+  TF_IN_AUTOMATION: "true"
+  PLAN_BUCKET: hibernate-terraform-state-commonhaus
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.12.2
+      - run: |
+          terraform fmt -check
+          terraform init -input=false -backend=false -lockfile=readonly
+          terraform validate
+
+  plan:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: github-terraform-plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      prefix: ${{ steps.plan.outputs.prefix }}
+      digest: ${{ steps.plan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/github-terraform
+        id: setup
+        with:
+          aws-role: ${{ vars.TF_AWS_ROLE }}
+          app-client-id: ${{ vars.TF_APP_CLIENT_ID }}
+          app-key-secret: ${{ vars.TF_APP_KEY_SECRET }}
+      - name: Save plan for review
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ steps.setup.outputs.token }}
+          TF_VAR_actions_token: ${{ steps.setup.outputs.token }}
+          ADOPT: ${{ inputs.adopt }}
+        run: |
+          if [[ "$ADOPT" == true ]]; then
+            cp adopt-actions.tf.example adopt-actions.tf
+            cp adopt-runners.tf.example adopt-runners.tf
+          fi
+          terraform plan -input=false -no-color -out=tfplan > "$RUNNER_TEMP/plan.txt"
+          prefix="github/plans/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
+          aws s3 cp tfplan "s3://$PLAN_BUCKET/$prefix/tfplan"
+          aws s3 cp "$RUNNER_TEMP/plan.txt" "s3://$PLAN_BUCKET/$prefix/plan.txt"
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum tfplan | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Review the plan before approving: \`aws s3 cp s3://$PLAN_BUCKET/$prefix/plan.txt -\`" >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: github-terraform-apply
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/github-terraform
+        id: setup
+        with:
+          aws-role: ${{ vars.TF_AWS_ROLE }}
+          app-client-id: ${{ vars.TF_APP_CLIENT_ID }}
+          app-key-secret: ${{ vars.TF_APP_KEY_SECRET }}
+      - name: Apply reviewed plan
+        env:
+          GITHUB_TOKEN: ${{ steps.setup.outputs.token }}
+          TF_VAR_actions_token: ${{ steps.setup.outputs.token }}
+          PREFIX: ${{ needs.plan.outputs.prefix }}
+          DIGEST: ${{ needs.plan.outputs.digest }}
+        run: |
+          aws s3 cp "s3://$PLAN_BUCKET/$PREFIX/tfplan" tfplan
+          echo "$DIGEST  tfplan" | sha256sum --check
+          terraform apply -input=false tfplan
