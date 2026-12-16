@@ -4,6 +4,7 @@ locals {
       cpu   = 2
       ram   = [4, 8]
       image = "ubuntu24-minimal-x64"
+      spot  = "price-capacity-optimized"
     }
     small = {
       cpu  = [2, 4]
