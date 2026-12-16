@@ -208,8 +208,9 @@ EC2 capacity or boot/registration — not worker concurrency.
 ### Workflow usage
 
 Choose a fleet and set `env` to `commonhaus` or `ibm`. All runners are x64 with
-80 GB root volumes. Only `linux-small` uses `price-capacity-optimized` Spot allocation.
-The other fleets use `capacity-optimized`. All allow on-demand fallback.
+80 GB root volumes. `linux-slim` and `linux-small` use `price-capacity-optimized`
+Spot allocation. `linux-standard` and `linux-large` use `capacity-optimized`.
+All four fleets allow on-demand fallback.
 
 | Fleet | vCPUs | RAM | Ubuntu 24.04 image | Workload |
 | --- | --- | --- | --- | --- |
