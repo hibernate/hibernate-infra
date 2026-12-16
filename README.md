@@ -136,11 +136,6 @@ is needed. The old `runs-on/packages/*.tfstate` files in
 `hibernate-terraform-state-ibm` can stay archived. Running the previous
 configuration against those states could recreate retired packages.
 
-On the first deployment after adopting the shared module, Terraform uses the
-`moved` blocks in each account directory to associate existing resources with
-their new addresses under `module.runs_on`. Check that the plan shows moves
-for existing infrastructure. Investigate any proposed replacements before applying.
-
 Roll out catalog changes one account at a time. [RunsOn v3.7.1](https://github.com/runs-on/terraform-aws-runs-on/blob/v3.7.1/modules/control_plane/control_plane_fleet/main.tf)
 restarts the single Fleet controller when the catalog changes. New jobs on all
 fleets in that account may queue during the restart. Jobs already running on
