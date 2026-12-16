@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.5"
+  required_version = ">= 1.10"
 
   backend "s3" {
     bucket       = "hibernate-terraform-state-ibm"
@@ -48,13 +48,38 @@ resource "aws_s3_bucket_public_access_block" "shared_artifacts" {
   restrict_public_buckets = true
 }
 
-resource "aws_s3_object" "shared_deb" {
-  for_each = fileset("${path.module}/shared", "*.deb")
+removed {
+  from = aws_s3_object.shared_deb
 
-  bucket = aws_s3_bucket.shared_artifacts.id
-  key    = each.value
-  source = "${path.module}/shared/${each.value}"
-  etag   = filemd5("${path.module}/shared/${each.value}")
+  lifecycle {
+    destroy = false
+  }
+}
+
+locals {
+  sync_packages = length(fileset("${path.module}/shared", "*.deb")) > 0
+}
+
+data "aws_caller_identity" "deployment" {
+  count = local.sync_packages ? 1 : 0
+}
+
+resource "terraform_data" "sync_packages" {
+  count = local.sync_packages ? 1 : 0
+
+  # Reconcile the live bucket even if the local package contents haven't changed.
+  triggers_replace = timestamp()
+
+  provisioner "local-exec" {
+    command     = "bash ./sync-packages.sh"
+    working_dir = path.module
+    environment = {
+      AWS_REGION     = var.aws_region
+      DEPLOYMENT_ARN = data.aws_caller_identity.deployment[0].arn
+      BUCKET_OWNER   = data.aws_caller_identity.deployment[0].account_id
+      PACKAGE_BUCKET = aws_s3_bucket.shared_artifacts.id
+    }
+  }
 }
 
 data "aws_iam_policy_document" "runner_s3_read" {

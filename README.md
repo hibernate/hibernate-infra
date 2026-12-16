@@ -114,10 +114,27 @@ aws sts get-caller-identity
 
 ### Usage
 
-Deploy each stack independently. Before planning IBM changes, make sure
-`terraform/runs-on-ibm/shared/` contains the Uptycs `.deb` packages. Terraform
-syncs those local files to S3, so missing files can cause package deletions.
-Check the plan for unexpected removals.
+Run `terraform apply` in the IBM stack. If `terraform/runs-on-ibm/shared/`
+contains at least one top-level `.deb`, supply the **complete package set**.
+The apply uploads every supplied package, then removes any other `.deb` keys
+from the shared artifacts bucket. Other file types in S3 are preserved. With
+zero local packages (including a checkout containing only the tracked README
+and .gitignore), the apply skips the package sync entirely.
+
+The sync runs during apply using the AWS CLI and checks its caller ARN against
+the Terraform provider. The parent plan shows the sync step. To preview which
+packages would be removed, compare the local filenames with
+`aws s3 ls s3://runs-on-ibm-hibernate-shared/ --recursive` using the IBM profile.
+
+**Migrating from per-package state.** Switch to this revision for all future
+applies. The old parent `terraform_data.upload_shared_deb` entries have no
+destroy provisioner, so Terraform can remove those entries without deleting
+objects. The first non-empty sync reads the live artifact bucket and reconciles
+it directly, including packages from the old states. Supply all packages you
+intend to keep before that apply. No state import, removal, or destroy command
+is needed. The old `runs-on/packages/*.tfstate` files in
+`hibernate-terraform-state-ibm` can stay archived. Running the previous
+configuration against those states could recreate retired packages.
 
 On the first deployment after adopting the shared module, Terraform uses the
 `moved` blocks in each account directory to associate existing resources with
