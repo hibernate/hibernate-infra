@@ -13,7 +13,10 @@ Continuous Integration and website.
 
 [RunsOn Fleet](https://runs-on.com/) provides self-hosted GitHub Actions runners on AWS.
 IBM and CommonHaus each deploy one independent stack with its own AWS credentials
-and runner group. Both use the same GitHub App and [fleet definitions](terraform/modules/runs-on-catalog/main.tf).
+and runner group. Both use the same GitHub App. The [shared module](terraform/modules/runs-on/main.tf)
+configures the VPC, S3 gateway endpoint, secret lookups, runner group and RunsOn
+deployment. Account directories own the backends, providers, regional family
+lists and any account-specific setup such as IBM’s Uptycs packages.
 Each stack launches runners on demand with no warm pool.
 
 ### Prerequisites
@@ -115,6 +118,17 @@ Deploy each stack independently. Before planning IBM changes, make sure
 `terraform/runs-on-ibm/shared/` contains the Uptycs `.deb` packages. Terraform
 syncs those local files to S3, so missing files can cause package deletions.
 Check the plan for unexpected removals.
+
+On the first deployment after adopting the shared module, Terraform uses the
+`moved` blocks in each account directory to associate existing resources with
+their new addresses under `module.runs_on`. Check that the plan shows moves
+for existing infrastructure. Investigate any proposed replacements before applying.
+
+Roll out catalog changes one account at a time. [RunsOn v3.7.1](https://github.com/runs-on/terraform-aws-runs-on/blob/v3.7.1/modules/control_plane/control_plane_fleet/main.tf)
+restarts the single Fleet controller when the catalog changes. New jobs on all
+fleets in that account may queue during the restart. Jobs already running on
+EC2 should continue. Verify that a new `linux-standard` job starts in the updated
+account before applying the other stack or routing jobs to new fleets.
 
 Set the AWS credentials for the target account, then run:
 
@@ -227,9 +241,9 @@ jobs:
 
 ### Choosing instance families
 
-Set each fleet's `families` in the regional catalog call for
+Set each fleet's `families` in the regional module call for
 [IBM](terraform/runs-on-ibm/main.tf) or [CommonHaus](terraform/runs-on-commonhaus/main.tf).
-The [shared catalog](terraform/modules/runs-on-catalog/main.tf) defines hardware ranges,
+The [shared catalog](terraform/modules/runs-on/catalog.tf) defines hardware ranges,
 images and allocation strategies. Validate both stacks after changing shared settings.
 
 1. **Eligible sizes** — a single CPU or RAM value is exact. A pair gives an inclusive

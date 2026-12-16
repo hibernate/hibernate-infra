@@ -33,51 +33,6 @@ provider "github" {
   owner = var.github_org
 }
 
-# --- VPC ---
-
-data "aws_availability_zones" "available" {
-  state = "available"
-}
-
-module "vpc" {
-  source  = "terraform-aws-modules/vpc/aws"
-  version = "~> 6.0"
-
-  name = "runs-on-ibm-hibernate"
-  cidr = "10.0.0.0/16"
-
-  azs            = slice(data.aws_availability_zones.available.names, 0, 2)
-  public_subnets = ["10.0.0.0/20", "10.0.16.0/20"]
-
-  enable_dns_hostnames = true
-  enable_dns_support   = true
-}
-
-module "vpc_endpoints" {
-  source  = "terraform-aws-modules/vpc/aws//modules/vpc-endpoints"
-  version = "~> 6.0"
-
-  vpc_id = module.vpc.vpc_id
-
-  endpoints = {
-    s3 = {
-      service         = "s3"
-      service_type    = "Gateway"
-      route_table_ids = module.vpc.public_route_table_ids
-    }
-  }
-}
-
-# --- Secrets ---
-
-data "aws_secretsmanager_secret_version" "github_app_private_key" {
-  secret_id = var.github_app_private_key_secret_name
-}
-
-data "aws_secretsmanager_secret_version" "license_key" {
-  secret_id = var.license_key_secret_name
-}
-
 # --- Shared Artifacts ---
 
 resource "aws_s3_bucket" "shared_artifacts" {
@@ -118,17 +73,20 @@ resource "aws_iam_policy" "runner_s3_read" {
   policy      = data.aws_iam_policy_document.runner_s3_read.json
 }
 
-# --- RunsOn Fleet ---
+module "runs_on" {
+  source = "../modules/runs-on"
 
-resource "github_actions_runner_group" "runs_on" {
-  name                       = "runs-on-ibm-hibernate"
-  visibility                 = "all"
-  allows_public_repositories = true
-}
+  environment                        = "ibm"
+  github_app_id                      = var.github_app_id
+  alert_email                        = var.alert_email
+  github_app_private_key_secret_name = var.github_app_private_key_secret_name
+  license_key_secret_name            = var.license_key_secret_name
 
-module "catalog" {
-  source       = "../modules/runs-on-catalog"
-  runner_group = github_actions_runner_group.runs_on.name
+  runner_custom_policy_arns = [aws_iam_policy.runner_s3_read.arn]
+  preinstall = templatefile("${path.module}/preinstall.sh.tftpl", {
+    bucket      = aws_s3_bucket.shared_artifacts.id
+    uptycs_tags = var.uptycs_tags
+  })
 
   # Tune each fleet for this region. See "Choosing instance families" in the README.
   families = {
@@ -137,33 +95,4 @@ module "catalog" {
     standard = ["m5a", "m5ad", "m6a", "m8i", "m8id", "r8a", "c5a", "c6a", "c7a"]
     large    = ["m7a", "m7i", "m8a", "m8i", "c7a", "c7i", "c8a", "c8i"]
   }
-}
-
-module "runs_on_fleet" {
-  source  = "runs-on/runs-on/aws//modules/fleet"
-  version = "v3.7.1"
-
-  stack_name  = "runs-on-ibm-hibernate"
-  license_key = data.aws_secretsmanager_secret_version.license_key.secret_string
-  environment = "ibm"
-  email       = var.alert_email
-
-  github_app_id          = var.github_app_id
-  github_app_private_key = data.aws_secretsmanager_secret_version.github_app_private_key.secret_string
-
-  vpc_id            = module.vpc.vpc_id
-  public_subnet_ids = module.vpc.public_subnets
-
-  runner_custom_policy_arns = [aws_iam_policy.runner_s3_read.arn]
-
-  # Install Uptycs on every IBM runner, including the minimal image.
-  runners = {
-    for name, runner in module.catalog.runners : name => merge(runner, {
-      preinstall = templatefile("${path.module}/preinstall.sh.tftpl", {
-        bucket      = aws_s3_bucket.shared_artifacts.id
-        uptycs_tags = var.uptycs_tags
-      })
-    })
-  }
-  fleets = module.catalog.fleets
 }
