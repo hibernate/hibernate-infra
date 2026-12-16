@@ -1,0 +1,52 @@
+# Copy to adopt-actions.tf during initial adoption.
+locals {
+  actions_imports = merge({
+    permissions = {
+      path = local.permissions_path
+      keys = ["enabled_repositories", "allowed_actions", "sha_pinning_required"]
+    }
+    contributor_approval = {
+      path = "${local.permissions_path}/fork-pr-contributor-approval"
+      keys = ["approval_policy"]
+    }
+    private_forks = {
+      path = "${local.permissions_path}/fork-pr-workflows-private-repos"
+      keys = keys(var.actions.private_forks)
+    }
+    }, var.actions.selected_actions == null ? {} : {
+    selected_actions = {
+      path = "${local.permissions_path}/selected-actions"
+      keys = keys(var.actions.selected_actions)
+    }
+  })
+  actions_import_ids = { for name, spec in local.actions_imports : name => jsonencode({
+    id = spec.path, path = spec.path, body = { for k in spec.keys : k => null }
+  }) }
+}
+
+import {
+  to = restful_resource.permissions
+  id = local.actions_import_ids.permissions
+}
+import {
+  to = restful_resource.contributor_approval
+  id = local.actions_import_ids.contributor_approval
+}
+import {
+  to = restful_resource.private_forks
+  id = local.actions_import_ids.private_forks
+}
+import {
+  for_each = var.actions.selected_actions == null ? {} : { selected_actions = true }
+  to       = restful_resource.selected_actions[0]
+  id       = local.actions_import_ids[each.key]
+}
+import {
+  to = github_actions_organization_workflow_permissions.default
+  id = "hibernate"
+}
+import {
+  for_each = var.actions.variables
+  to       = github_actions_organization_variable.org[each.key]
+  id       = each.key
+}

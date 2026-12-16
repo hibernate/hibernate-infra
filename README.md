@@ -55,6 +55,32 @@ For subsequent edits run `terraform plan -out=runner.tfplan`, review the
 affected properties, then run `terraform apply runner.tfplan` and remove the
 saved plan. Removing a map entry proposes deleting the organization property.
 
+### Actions policies and variables
+
+From `terraform/github`, run the following with an organization admin's GitHub CLI
+session to export current policies and variable values, including the repository
+IDs for variables with selected visibility. Review the values for suitability
+before sharing the file or checking it into this public repository.
+
+```shell
+python3 export-actions.py > actions.auto.tfvars.json
+```
+
+Use the reviewed file as the desired configuration. The token for this Terraform
+root also needs the organization **Actions policies** and **Variables** permissions.
+Pass the same credential to the REST provider with
+`export TF_VAR_actions_token="$GITHUB_TOKEN"`. The REST provider manages the
+two fork policies and Actions execution policy. The permissions API requires
+the repository enablement mode on writes, so Terraform reads its current value
+when planning. Re-plan if that mode changes before applying.
+
+For initial adoption, copy `adopt-actions.tf.example` to `adopt-actions.tf` and
+review a saved plan before applying it. Compare each policy and variable with
+the export. Remove the temporary import file after adoption. When switching
+away from selected actions, first run
+`terraform state rm 'restful_resource.selected_actions[0]'` because GitHub
+provides no DELETE endpoint for this organization setting.
+
 ## RunsOn Fleet (GitHub Actions runners)
 
 [RunsOn Fleet](https://runs-on.com/) provides self-hosted GitHub Actions runners on AWS.
