@@ -76,7 +76,9 @@ Set `actions` in `terraform/github/actions.auto.tfvars.json` using the input
 schema in [actions.tf](terraform/github/actions.tf). For initial adoption, use
 the current organization policies, variable values, visibility, and selected
 repository IDs. Review variable values before committing them to this public
-repository.
+repository. Use `value` for a literal or `value_file` for a UTF-8 file relative
+to `terraform/github`. Edit the release Maven settings, SSH configuration, and
+known hosts directly in [variable-values](terraform/github/variable-values).
 
 The token for this Terraform
 root also needs the organization **Actions policies** and **Variables** permissions.

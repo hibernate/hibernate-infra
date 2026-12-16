@@ -1,0 +1,40 @@
+Host *
+    UseRoaming no
+
+Host in.relation.to docs.hibernate.org hibernate.org ssh.websites.hibernate.org
+    Hostname ssh.websites.hibernate.org
+
+Host in.relation.to hibernate.org *.hibernate.org
+    User jenkins
+    PreferredAuthentications publickey
+    Compression yes
+    # Allow ssh-agent (useful for Jenkins jobs)
+    IdentitiesOnly no
+    GSSAPIAuthentication no
+    AddressFamily inet
+    PasswordAuthentication no
+    ForwardAgent no
+    ForwardX11 no
+    ControlMaster auto
+    ControlPath ~/.ssh/controlmaster-inrelationto-%r@%h:%p
+    StrictHostKeyChecking yes
+    CheckHostIP no
+
+Host frs.sourceforge.net
+    User hibernate-ci
+    PreferredAuthentications publickey
+    Compression yes
+    # Allow ssh-agent (useful for Jenkins jobs)
+    IdentitiesOnly no
+    GSSAPIAuthentication no
+    AddressFamily inet
+    PasswordAuthentication no
+    ForwardAgent no
+    ForwardX11 no
+    ControlMaster auto
+    ControlPath ~/.ssh/controlmaster-frssourceforgenet-%r@%h:%p
+    StrictHostKeyChecking yes
+    CheckHostIP no
+    # https://hibernate.zulipchat.com/#narrow/stream/132094-hibernate-orm-dev/topic/5.2E5.2E5/near/247597043
+    # but then: https://hibernate.zulipchat.com/#narrow/stream/132092-hibernate-search-dev/topic/7.2E0.2E0.2ECR1/near/397687628
+    PubkeyAcceptedKeyTypes ssh-rsa,rsa-sha2-512,rsa-sha2-256,ecdsa-sha2-nistp256,ssh-ed25519

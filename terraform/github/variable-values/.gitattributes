@@ -1,0 +1,4 @@
+# Preserve the line endings of the existing organization variable values.
+settings.xml text eol=crlf
+ssh_config text eol=crlf
+known_hosts text eol=crlf

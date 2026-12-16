@@ -31,10 +31,17 @@ variable "actions" {
     })
     variables = map(object({
       visibility              = string
-      value                   = string
+      value                   = optional(string)
+      value_file              = optional(string)
       selected_repository_ids = optional(set(number))
     }))
   })
+  validation {
+    condition = alltrue([for variable in var.actions.variables :
+      (variable.value != null) != (variable.value_file != null)
+    ])
+    error_message = "Specify exactly one of value or value_file for each Actions variable."
+  }
   validation {
     condition     = (var.actions.allowed_actions == "selected") == (var.actions.selected_actions != null)
     error_message = "Supply selected_actions when allowed_actions is selected."
@@ -91,6 +98,6 @@ resource "github_actions_organization_variable" "org" {
   for_each                = var.actions.variables
   variable_name           = each.key
   visibility              = each.value.visibility
-  value                   = each.value.value
+  value                   = each.value.value_file == null ? each.value.value : file("${path.module}/${each.value.value_file}")
   selected_repository_ids = each.value.selected_repository_ids
 }
