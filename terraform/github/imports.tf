@@ -1,4 +1,4 @@
-# Copy to adopt-actions.tf during initial adoption.
+# Import the original inventory so future entries can be created normally.
 locals {
   actions_imports = merge({
     permissions = {
@@ -46,7 +46,48 @@ import {
   id = "hibernate"
 }
 import {
-  for_each = var.actions.variables
-  to       = github_actions_organization_variable.org[each.key]
-  id       = each.key
+  for_each = setintersection(keys(var.actions.variables), [
+    "HIBERNATE_PR_CLEANUP_APP_CLIENT_ID",
+    "HIBERNATE_PUBLISHER_APP_CLIENT_ID",
+    "HIBERNATE_PUBLISHING_REQUESTER_APP_CLIENT_ID",
+    "RELEASE_MAVEN_SETTINGS",
+    "RELEASE_SSH_CONFIG",
+    "RELEASE_SSH_KNOWN_HOSTS",
+  ])
+  to = github_actions_organization_variable.org[each.key]
+  id = each.key
+}
+
+import {
+  for_each = setintersection(keys(local.runner_assignments), [
+    "RUNNER_BENCHMARK",
+    "RUNNER_CHECKS",
+    "RUNNER_DB_COCKROACHDB",
+    "RUNNER_DB_DB2",
+    "RUNNER_DB_EDB",
+    "RUNNER_DB_H2",
+    "RUNNER_DB_HSQLDB",
+    "RUNNER_DB_INFORMIX",
+    "RUNNER_DB_MARIADB",
+    "RUNNER_DB_MILVUS",
+    "RUNNER_DB_MSSQL",
+    "RUNNER_DB_MYSQL",
+    "RUNNER_DB_NEO4J",
+    "RUNNER_DB_ORACLE",
+    "RUNNER_DB_POSTGRESQL",
+    "RUNNER_DB_SPANNER",
+    "RUNNER_DB_SPANNERPGSQL",
+    "RUNNER_DB_SYBASE",
+    "RUNNER_DB_TIDB",
+    "RUNNER_ECLIPSE",
+    "RUNNER_ELASTICSEARCH",
+    "RUNNER_INITIAL",
+    "RUNNER_JDK",
+    "RUNNER_MISC",
+    "RUNNER_OPENSEARCH",
+    "RUNNER_TCK",
+    "RUNNER_WINDOWS",
+  ])
+  to = github_organization_custom_properties.runner[each.key]
+  id = each.key
 }

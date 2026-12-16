@@ -15,10 +15,9 @@ Continuous Integration and website.
 ### Plan and apply through GitHub Actions
 
 Pull requests run Terraform formatting and validation. To make a live change,
-dispatch **GitHub organization Terraform** from `main`. On the first run, select
-**Import existing settings during initial adoption**. Read the plan at the private
+dispatch **GitHub organization Terraform** from `main`. Read the plan at the private
 S3 location in the job summary before approving the apply deployment. For initial
-adoption, check that the plan imports the existing settings and proposes zero
+adoption, check that the plan imports the 27 runner properties, five policy resources, and six variables and proposes zero
 remote changes. The apply job verifies and uses the saved binary plan.
 
 Configure the following before dispatching the workflow:
@@ -58,6 +57,9 @@ aws sso login --profile "$AWS_PROFILE"
 terraform init
 ```
 
+Run `terraform plan -out=tfplan`, review the changes, then run
+`terraform apply tfplan` and remove the saved plan.
+
 ### Actions runner assignments
 
 Edit the workload-to-runner map in [runner-assignments.tf](terraform/github/runner-assignments.tf)
@@ -66,18 +68,7 @@ with an explicit value keep their assignment. Check which jobs consume the prope
 before changing it. See [CI_RUNNERS.md](https://github.com/hibernate/.github/blob/main/CI_RUNNERS.md)
 for runner selection and workflow examples.
 
-For local adoption, copy `adopt-runners.tf.example` to `adopt-runners.tf`
-before the first plan, alongside the Actions import file described below.
-
-Run `terraform plan -out=runner.tfplan`. For the initial adoption, expect 27
-runner imports plus the Actions policy and variable imports and zero additions, changes, or deletions. If the plan shows differences,
-check the live organization schema and reconcile the configuration before applying.
-Apply the reviewed plan with `terraform apply runner.tfplan`, then remove
-both temporary import files and the saved plan.
-
-For subsequent edits run `terraform plan -out=runner.tfplan`, review the
-affected properties, then run `terraform apply runner.tfplan` and remove the
-saved plan. Removing a map entry proposes deleting the organization property.
+Removing a map entry proposes deleting the organization property.
 
 ### Actions policies and variables
 
@@ -95,10 +86,7 @@ two fork policies and Actions execution policy. The permissions API requires
 the repository enablement mode on writes, so Terraform reads its current value
 when planning. Re-plan if that mode changes before applying.
 
-For initial adoption, copy `adopt-actions.tf.example` to `adopt-actions.tf` and
-review a saved plan before applying it. Compare each policy and variable with
-the live organization settings. Remove the temporary import file after adoption. When switching
-away from selected actions, first run
+When switching away from selected actions, first run
 `terraform state rm 'restful_resource.selected_actions[0]'` because GitHub
 provides no DELETE endpoint for this organization setting.
 

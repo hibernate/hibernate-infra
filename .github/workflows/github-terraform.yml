@@ -6,11 +6,6 @@ on:
       - .github/actions/github-terraform/**
       - .github/workflows/github-terraform.yml
   workflow_dispatch:
-    inputs:
-      adopt:
-        description: Import existing settings during initial adoption
-        type: boolean
-        default: false
 permissions:
   contents: read
 defaults:
@@ -60,12 +55,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ steps.setup.outputs.token }}
           TF_VAR_actions_token: ${{ steps.setup.outputs.token }}
-          ADOPT: ${{ inputs.adopt }}
         run: |
-          if [[ "$ADOPT" == true ]]; then
-            cp adopt-actions.tf.example adopt-actions.tf
-            cp adopt-runners.tf.example adopt-runners.tf
-          fi
           terraform plan -input=false -no-color -out=tfplan > "$RUNNER_TEMP/plan.txt"
           prefix="github/plans/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
           aws s3 cp tfplan "s3://$PLAN_BUCKET/$prefix/tfplan"
