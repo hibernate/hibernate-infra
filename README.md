@@ -6,8 +6,91 @@ This repository contains the infrastructure configuration for Hibernate:
 Continuous Integration and website.
 
 - `ansible/` — Ansible playbooks for Jenkins CI and website nodes
+- `terraform/github/` — GitHub organization settings
 - `terraform/runs-on-commonhaus/` — RunsOn Fleet on the CommonHaus AWS account
 - `terraform/runs-on-ibm/` — RunsOn Fleet on the IBM AWS account
+
+## GitHub organization settings
+
+### Plan and apply through GitHub Actions
+
+Pull requests run Terraform formatting and validation. To make a live change,
+dispatch **GitHub organization Terraform** from `main`. Read the plan at the private
+S3 location in the job summary before approving the apply deployment. For initial
+adoption, check that the plan imports the 27 runner properties, five policy resources, and six variables and proposes zero
+remote changes. The apply job verifies and uses the saved binary plan.
+
+Configure the following before dispatching the workflow:
+
+- Create the `github-terraform-plan` and `github-terraform-apply` environments
+  in this repository. Restrict both to `main`. Require maintainer review on apply
+  and enable prevention of self-review.
+- Install two dedicated GitHub Apps on this repository. Grant organization
+  **Custom properties**, **Actions policies**, and **Variables** permissions:
+  read for the plan App and read/write for the apply App. Store each App's PEM
+  private key as a separate plaintext secret in AWS Secrets Manager in
+  `us-east-2`. Each trusted job retrieves its own key to mint a short-lived
+  installation token. Protect changes to the workflow and local composite action
+  through branch review.
+- Create a separate AWS IAM role for each environment. Restrict its GitHub OIDC
+  trust to this repository and the matching environment, with audience
+  `sts.amazonaws.com`. Grant each role read access to its own App key. Both
+  roles need S3 state read and lock acquisition/release for
+  `github/terraform.tfstate` in the CommonHaus state bucket. Grant state write
+  to apply, plan upload under `github/plans/` to plan, and plan download to
+  apply and reviewers. Configure short S3 retention for the plans, including
+  noncurrent versions. Plans can contain organization variable values.
+- Set the environment variables `TF_AWS_ROLE`, `TF_APP_CLIENT_ID`, and
+  `TF_APP_KEY_SECRET` under **Settings → Environments → Environment variables**
+  to the corresponding role ARN, App client ID, and Secrets Manager secret name.
+
+### Local Terraform setup
+
+Use Terraform 1.10 or later, the CommonHaus AWS profile for state access, and a
+`GITHUB_TOKEN` with the Hibernate organization's **Custom properties** permission
+(read for planning, read and write for applying).
+
+```shell
+cd terraform/github
+export AWS_PROFILE=commonhaus-hibernate
+aws sso login --profile "$AWS_PROFILE"
+terraform init
+```
+
+Run `terraform plan -out=tfplan`, review the changes, then run
+`terraform apply tfplan` and remove the saved plan.
+
+### Actions runner assignments
+
+Edit the workload-to-runner map in [runner-assignments.tf](terraform/github/runner-assignments.tf)
+to change the default for every repository that inherits that property. Repositories
+with an explicit value keep their assignment. Check which jobs consume the property
+before changing it. See [CI_RUNNERS.md](https://github.com/hibernate/.github/blob/main/CI_RUNNERS.md)
+for runner selection and workflow examples.
+
+Removing a map entry proposes deleting the organization property.
+
+### Actions policies and variables
+
+Set `actions` in `terraform/github/actions.auto.tfvars.json` using the input
+schema in [actions.tf](terraform/github/actions.tf). For initial adoption, use
+the current organization policies, variable values, visibility, and selected
+repository IDs. Review variable values before committing them to this public
+repository. Use `value` for a literal or `value_file` for a UTF-8 file relative
+to `terraform/github`. Edit the release Maven settings, SSH configuration, and
+known hosts directly in [variable-values](terraform/github/variable-values).
+
+The token for this Terraform
+root also needs the organization **Actions policies** and **Variables** permissions.
+Pass the same credential to the REST provider with
+`export TF_VAR_actions_token="$GITHUB_TOKEN"`. The REST provider manages the
+two fork policies and Actions execution policy. The permissions API requires
+the repository enablement mode on writes, so Terraform reads its current value
+when planning. Re-plan if that mode changes before applying.
+
+When switching away from selected actions, first run
+`terraform state rm 'restful_resource.selected_actions[0]'` because GitHub
+provides no DELETE endpoint for this organization setting.
 
 ## RunsOn Fleet (GitHub Actions runners)
 
