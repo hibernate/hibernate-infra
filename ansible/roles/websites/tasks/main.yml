@@ -123,7 +123,13 @@
     name: "Renew let's encrypt certificates"
     minute: "0"
     hour: "0,12"
-    job: "python3 -c 'import random; import time; time.sleep(random.random() * 3600)' && certbot renew"
+    # The certificates are obtained with "certonly": reload Apache HTTPD so that it serves the renewed ones
+    job: "python3 -c 'import random; import time; time.sleep(random.random() * 3600)' && certbot renew --deploy-hook 'systemctl reload httpd'"
+
+# Installing cronie enables the service for the next boot, but doesn't start it:
+# without a reboot, the certificates would never be renewed
+- name: Ensure cron is started now, and again on startup
+  service: name=crond enabled=yes state=started
 
 - name: Ensure Apache HTTPD is started now, and again on startup
   service: name=httpd enabled=yes state=started
